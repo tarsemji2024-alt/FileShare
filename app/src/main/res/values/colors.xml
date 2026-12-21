@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_main">#111114</color>
+    <color name="purple">#6658F5</color>
+    <color name="purple_soft">#336658F5</color>
+    <color name="purple_glow">#556658F5</color>
+    <color name="teal">#3AA98B</color>
+    <color name="teal_soft">#333AA98B</color>
+    <color name="violet">#8A7CFF</color>
+    <color name="glass">#14FFFFFF</color>
+    <color name="glass_dark">#0DFFFFFF</color>
+    <color name="glass_stroke">#26FFFFFF</color>
+    <color name="text_primary">#FFFFFF</color>
+    <color name="text_secondary">#B3FFFFFF</color>
+    <color name="text_hint">#80FFFFFF</color>
+    <color name="switch_off">#44FFFFFF</color>
+    <color name="green_dot">#2EE59D</color>
+</resources>
