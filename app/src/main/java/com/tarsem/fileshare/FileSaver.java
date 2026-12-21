@@ -21,7 +21,25 @@ import java.util.Locale;
 
 public class FileSaver {
 
+    public final OutputStream out;
+    public final Uri uri;
+    public final File fallbackFile;
+    private final Context context;
+    private final ContentValues pendingValues;
+    private final boolean useMediaStore;
+
+    private FileSaver(Context context, OutputStream out, Uri uri, File fallbackFile,
+                      ContentValues pendingValues, boolean useMediaStore) {
+        this.context = context.getApplicationContext();
+        this.out = out;
+        this.uri = uri;
+        this.fallbackFile = fallbackFile;
+        this.pendingValues = pendingValues;
+        this.useMediaStore = useMediaStore;
+    }
+
     public static String getMimeType(String fileName) {
+        if (fileName == null) return "*/*";
         String ext = "";
         int dot = fileName.lastIndexOf('.');
         if (dot >= 0) {
@@ -37,51 +55,98 @@ public class FileSaver {
     }
 
     public static String getSubFolder(String mimeType) {
+        if (mimeType == null) return "Documents";
         if (mimeType.startsWith("image/")) return "Photos";
         if (mimeType.startsWith("video/")) return "Videos";
         if (mimeType.startsWith("audio/")) return "Audio";
         return "Documents";
     }
 
-    public static Uri saveToFileShareFolder(Context context, File sourceFile, String displayName) throws IOException {
-        String mime = getMimeType(displayName);
+    public static FileSaver open(Context context, String displayName, String mimeType) throws IOException {
+        String safeName = (displayName == null || displayName.trim().isEmpty())
+                ? ("file_" + System.currentTimeMillis())
+                : displayName.trim();
+        String mime = (mimeType == null || mimeType.trim().isEmpty() || "*/*".equals(mimeType))
+                ? getMimeType(safeName)
+                : mimeType;
         String subFolder = getSubFolder(mime);
         String relativePath = Environment.DIRECTORY_DOWNLOADS + "/FileShare/" + subFolder;
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ContentValues values = new ContentValues();
-            values.put(MediaStore.Downloads.DISPLAY_NAME, displayName);
+            values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
             values.put(MediaStore.Downloads.MIME_TYPE, mime);
             values.put(MediaStore.Downloads.RELATIVE_PATH, relativePath);
             values.put(MediaStore.Downloads.IS_PENDING, 1);
 
             Uri collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
             Uri itemUri = context.getContentResolver().insert(collection, values);
-            if (itemUri == null) throw new IOException("MediaStore insert failed");
-
-            try (InputStream in = new FileInputStream(sourceFile);
-                 OutputStream out = context.getContentResolver().openOutputStream(itemUri)) {
-                copyStream(in, out);
+            if (itemUri == null) {
+                throw new IOException("MediaStore insert failed for " + safeName);
             }
-
-            values.clear();
-            values.put(MediaStore.Downloads.IS_PENDING, 0);
-            context.getContentResolver().update(itemUri, values, null, null);
-            return itemUri;
+            OutputStream stream = context.getContentResolver().openOutputStream(itemUri);
+            if (stream == null) {
+                context.getContentResolver().delete(itemUri, null, null);
+                throw new IOException("openOutputStream returned null for " + safeName);
+            }
+            return new FileSaver(context, stream, itemUri, null, values, true);
         } else {
             File dir = new File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                     "FileShare/" + subFolder
             );
             if (!dir.exists() && !dir.mkdirs()) {
-                throw new IOException("Folder create failed");
+                throw new IOException("Failed to create directory: " + dir.getAbsolutePath());
             }
-            File outFile = new File(dir, displayName);
-            try (InputStream in = new FileInputStream(sourceFile);
-                 OutputStream out = new FileOutputStream(outFile)) {
-                copyStream(in, out);
+            File outFile = new File(dir, safeName);
+            FileOutputStream fos = new FileOutputStream(outFile);
+            return new FileSaver(context, fos, Uri.fromFile(outFile), outFile, null, false);
+        }
+    }
+
+    public void finish(boolean success) {
+        try {
+            out.flush();
+        } catch (Exception ignored) {
+        }
+        try {
+            out.close();
+        } catch (Exception ignored) {
+        }
+
+        if (useMediaStore && uri != null) {
+            try {
+                if (success) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.IS_PENDING, 0);
+                    context.getContentResolver().update(uri, values, null, null);
+                } else {
+                    context.getContentResolver().delete(uri, null, null);
+                }
+            } catch (Exception ignored) {
             }
-            return Uri.fromFile(outFile);
+        } else if (!success && fallbackFile != null && fallbackFile.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            fallbackFile.delete();
+        }
+    }
+
+    public static Uri saveToFileShareFolder(Context context, File sourceFile, String displayName) throws IOException {
+        String mime = getMimeType(displayName);
+        FileSaver saver = open(context, displayName, mime);
+        boolean ok = false;
+        try {
+            try (InputStream in = new FileInputStream(sourceFile)) {
+                byte[] buf = new byte[8192];
+                int len;
+                while ((len = in.read(buf)) != -1) {
+                    saver.out.write(buf, 0, len);
+                }
+            }
+            ok = true;
+            return saver.uri;
+        } finally {
+            saver.finish(ok);
         }
     }
 
@@ -104,14 +169,5 @@ public class FileSaver {
         Intent chooser = Intent.createChooser(intent, "किस ऐप में खोलें?");
         chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(chooser);
-    }
-
-    private static void copyStream(InputStream in, OutputStream out) throws IOException {
-        byte[] buf = new byte[8192];
-        int len;
-        while ((len = in.read(buf)) != -1) {
-            out.write(buf, 0, len);
-        }
-        out.flush();
     }
 }
