@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FileShare</string>
+    <string name="mode_badge">3-Way Sharing Active\n(इंटरनेट • वाई-फाई • ब्लूटूथ)</string>
+    <string name="tab_send">Send (सेंड करें)</string>
+    <string name="tab_receive">Receive (रिसीव करें)</string>
+    <string name="transfer_methods">Transfer Methods / भेजने के तरीके</string>
+    <string name="internet_title">Internet / नेटवर्क</string>
+    <string name="internet_sub">Cloud &amp; Network Share (इंटरनेट द्वारा)</string>
+    <string name="wifi_title">Wi-Fi Direct / वाई-फाई</string>
+    <string name="wifi_sub">High-Speed P2P Share (वाई-फाई पेयरिंग)</string>
+    <string name="bt_title">Bluetooth / ब्लूटूथ</string>
+    <string name="bt_sub">Close Range Transfer (ब्लूटूथ पेयरिंग)</string>
+    <string name="select_contact">Select Contact / कांटेक्ट चुनें</string>
+    <string name="search_hint">Search Name or Number...</string>
+    <string name="show_all_contacts">Show all contacts / कांटेक्ट लिस्ट</string>
+    <string name="select_files">Select Files to Send / फाइल चुनें</string>
+    <string name="chip_audio">Audio (MP3)</string>
+    <string name="chip_video">Video (MP4)</string>
+    <string name="chip_images">Images</string>
+    <string name="chip_docs">Documents (PDF)</string>
+    <string name="chip_storage">Internal Storage</string>
+    <string name="selected_none">Selected (0 Files) • 0 MB</string>
+    <string name="send_button">SEND (सेंड करें)</string>
+    <string name="send_hint">Select a contact and files to send</string>
+    <string name="status_title">Auto-Download: Accept to Save • Reject to Delete</string>
+    <string name="status_sub">रिसीव करने पर स्टोरेज में परमानेंट सेव • रिजेक्ट करने पर तुरंत डिलीट</string>
+    <string name="status_ready">Ready to Receive (रिसीव)</string>
+    <string name="edit_profile">Edit Profile / प्रोफाइल बदलें</string>
+    <string name="select_files_button">Select Files / फाइल सेलेक्ट करें</string>
+    <string name="contacts_permission_needed">कांटेक्ट दिखाने के लिए permission चाहिए — यहाँ दबाओ</string>
+    <string name="contacts_none">कोई कांटेक्ट नहीं मिला</string>
+    <string name="contacts_loading">कांटेक्ट लोड हो रहे हैं…</string>
+    <string name="show_less">Show less / कम दिखाएँ</string>
+</resources>
