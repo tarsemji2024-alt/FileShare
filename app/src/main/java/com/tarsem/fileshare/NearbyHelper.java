@@ -263,13 +263,15 @@ public class NearbyHelper {
         io.execute(() -> {
             FileSaver sv = null;
             boolean ok = false;
+            long total = 0;
+            android.net.Uri savedUri = null;
             try {
                 Payload.Stream ps = p.asStream();
                 if (ps == null) throw new Exception("no stream");
                 try (InputStream in = ps.asInputStream()) {
                     sv = FileSaver.open(ctx, m.name, m.mime);
+                    savedUri = sv.uri;
                     byte[] buf = new byte[64 * 1024];
-                    long total = 0;
                     int n;
                     while ((n = in.read(buf)) > 0) {
                         sv.out.write(buf, 0, n);
@@ -282,6 +284,7 @@ public class NearbyHelper {
             } finally {
                 if (sv != null) sv.finish(ok);
             }
+            if (ok) ReceivedStore.add(ctx, m.name, m.mime, total, savedUri);
             final boolean res = ok;
             main.post(() -> {
                 if (res) listener.onReceived(m.name);

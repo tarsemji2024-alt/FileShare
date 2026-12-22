@@ -97,24 +97,40 @@
 
                     <TextView
                         android:id="@+id/tvName"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="तरसेम जाखड़"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:singleLine="true"
+                        android:text="नाम"
                         android:textColor="@color/text_primary"
                         android:textSize="18sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/tvPhone"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="+91"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/tvEmail"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="+91 94162 38045"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="email"
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
 
                     <LinearLayout
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
                         android:gravity="center_vertical"
@@ -128,64 +144,19 @@
 
                         <TextView
                             android:id="@+id/tvVillage"
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="4dp"
-                            android:text="जाखड़ मंडी (Jakhar Mandi)"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="गाँव"
                             android:textColor="@color/text_secondary"
-                            android:textSize="12sp" />
+                            android:textSize="13sp" />
                     </LinearLayout>
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvModeBadge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="top"
-                    android:background="@drawable/bg_badge"
-                    android:gravity="center"
-                    android:paddingStart="8dp"
-                    android:paddingTop="5dp"
-                    android:paddingEnd="8dp"
-                    android:paddingBottom="5dp"
-                    android:text="@string/mode_badge"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="10sp" />
             </LinearLayout>
 
-            <!-- ============ Send / Receive tabs ============ -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_tab_container"
-                android:orientation="horizontal"
-                android:padding="4dp">
-
-                <TextView
-                    android:id="@+id/tabSend"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_tab_send"
-                    android:gravity="center"
-                    android:text="@string/tab_send"
-                    android:textColor="@color/text_primary"
-                    android:textSize="16sp" />
-
-                <TextView
-                    android:id="@+id/tabReceive"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_tab_receive"
-                    android:gravity="center"
-                    android:text="@string/tab_receive"
-                    android:textColor="@color/teal"
-                    android:textSize="16sp" />
-            </LinearLayout>
-
-            <!-- ============ Transfer methods ============ -->
+            <!-- ============ Transfer methods (one at a time) ============ -->
             <LinearLayout
                 android:id="@+id/cardMethods"
                 android:layout_width="match_parent"
@@ -200,61 +171,17 @@
                     android:layout_height="wrap_content"
                     android:paddingStart="4dp"
                     android:paddingBottom="8dp"
-                    android:text="@string/transfer_methods"
+                    android:text="पास के फ़ोन से भेजना (Wi-Fi / Bluetooth)"
                     android:textColor="@color/text_primary"
                     android:textSize="15sp" />
 
-                <!-- Internet -->
                 <LinearLayout
+                    android:id="@+id/rowWifi"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_row_purple"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="10dp">
-
-                    <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
-                        android:src="@drawable/ic_globe"
-                        app:tint="@color/violet" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/TextTitle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/internet_title" />
-
-                        <TextView
-                            style="@style/TextSub"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/internet_sub" />
-                    </LinearLayout>
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switchInternet"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="true"
-                        app:thumbTint="@color/text_primary"
-                        app:trackTint="@color/sw_track_purple"
-                        app:trackDecorationTint="@android:color/transparent" />
-                </LinearLayout>
-
-                <!-- Wi-Fi Direct -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
                     android:background="@drawable/bg_row_teal"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:padding="10dp">
@@ -290,17 +217,20 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:checked="false"
+                        android:clickable="false"
                         app:thumbTint="@color/text_primary"
                         app:trackTint="@color/sw_track_teal"
                         app:trackDecorationTint="@android:color/transparent" />
                 </LinearLayout>
 
-                <!-- Bluetooth -->
                 <LinearLayout
+                    android:id="@+id/rowBt"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:background="@drawable/bg_row_violet"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:padding="10dp">
@@ -336,6 +266,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:checked="false"
+                        android:clickable="false"
                         app:thumbTint="@color/text_primary"
                         app:trackTint="@color/sw_track_purple"
                         app:trackDecorationTint="@android:color/transparent" />
@@ -362,10 +293,49 @@
                     android:textSize="15sp" />
 
                 <LinearLayout
+                    android:id="@+id/llRoles"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnRoleSend"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_row_violet"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="Send / भेजो"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnRoleReceive"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_row_teal"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="Receive / लो"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
                     android:id="@+id/btnNearbyAction"
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
                     android:layout_marginTop="10dp"
+                    android:visibility="gone"
                     android:background="@drawable/bg_row_teal"
                     android:clickable="true"
                     android:focusable="true"
@@ -520,9 +490,9 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- ============ Files ============ -->
+            <!-- ============ Received files ============ -->
             <LinearLayout
-                android:id="@+id/cardFiles"
+                android:id="@+id/cardReceived"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
@@ -530,122 +500,31 @@
                 android:orientation="vertical"
                 android:padding="12dp">
 
-                <LinearLayout
+                <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:text="प्राप्त फाइलें / Received"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp" />
 
-                    <ImageView
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:src="@drawable/ic_folder"
-                        app:tint="@color/text_secondary" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:text="@string/select_files"
-                        android:textColor="@color/text_primary"
-                        android:textSize="15sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/btnSelectFiles"
+                <TextView
+                    android:id="@+id/tvReceivedEmpty"
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="10dp"
-                    android:background="@drawable/bg_row_purple"
-                    android:clickable="true"
-                    android:focusable="true"
+                    android:layout_height="wrap_content"
                     android:gravity="center"
-                    android:orientation="horizontal">
+                    android:padding="14dp"
+                    android:text="अभी कोई फाइल नहीं मिली"
+                    android:textColor="@color/text_hint"
+                    android:textSize="13sp" />
 
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:src="@drawable/ic_folder"
-                        app:tint="@color/violet" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:text="@string/select_files_button"
-                        android:textColor="@color/text_primary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvReceived"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:background="@drawable/bg_glass_inner"
-                    android:orientation="vertical"
-                    android:padding="10dp">
-
-                    <TextView
-                        android:id="@+id/tvSelectedSummary"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/selected_none"
-                        android:textColor="@color/text_primary"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <androidx.recyclerview.widget.RecyclerView
-                        android:id="@+id/rvFiles"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:nestedScrollingEnabled="false"
-                        android:overScrollMode="never"
-                        tools:itemCount="2"
-                        tools:listitem="@layout/item_file"
-/>
-                </LinearLayout>
+                    android:nestedScrollingEnabled="false"
+                    android:overScrollMode="never" />
             </LinearLayout>
-
-            <!-- ============ SEND button ============ -->
-            <LinearLayout
-                android:id="@+id/btnSend"
-                android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_send_button"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:rotation="-20"
-                    android:src="@drawable/ic_send"
-                    app:tint="@color/text_primary" />
-
-                <TextView
-                    android:id="@+id/tvSendLabel"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:text="@string/send_button"
-                    android:textColor="@color/text_primary"
-                    android:textSize="18sp" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/tvSendHint"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center"
-                android:text="@string/send_hint"
-                android:textColor="@color/text_hint"
-                android:textSize="12sp" />
         </LinearLayout>
     </ScrollView>
 

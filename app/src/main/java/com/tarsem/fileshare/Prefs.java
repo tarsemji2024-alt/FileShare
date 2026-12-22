@@ -25,6 +25,14 @@ final class Prefs {
     static String name(Context c) { return sp(c).getString("name", ""); }
     static String email(Context c) { return sp(c).getString("email", ""); }
 
+    static String village(Context c) { return sp(c).getString("village", ""); }
+    static String photo(Context c) { return sp(c).getString("photo", ""); }
+
+    static void saveExtra(Context c, String village, String photoB64) {
+        sp(c).edit().putString("village", village == null ? "" : village)
+                .putString("photo", photoB64 == null ? "" : photoB64).apply();
+    }
+
     static void save(Context c, String name, String email, String phone) {
         sp(c).edit().putString("name", name).putString("email", email).putString("phone", phone).apply();
     }

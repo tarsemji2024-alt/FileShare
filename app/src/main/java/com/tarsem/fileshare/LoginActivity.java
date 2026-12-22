@@ -1,16 +1,21 @@
 package com.tarsem.fileshare;
 
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Patterns;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.firebase.auth.FirebaseAuth;
@@ -38,7 +43,19 @@ public class LoginActivity extends AppCompatActivity {
     private boolean register = false;
     private boolean busy;
 
-    private EditText etEmail, etPassword, etName, etPhone;
+    private EditText etEmail, etPassword, etName, etPhone, etVillage;
+    private ImageView imgPick;
+    private String pickedPhotoB64;
+
+    private final ActivityResultLauncher<String> photoPicker =
+            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+                if (uri == null) return;
+                Bitmap bm = ImageUtil.decodeSquare(this, uri, 200);
+                if (bm == null) { toast("फोटो नहीं खुली"); return; }
+                pickedPhotoB64 = ImageUtil.toBase64(bm);
+                imgPick.setPadding(0, 0, 0, 0);
+                imgPick.setImageBitmap(bm);
+            });
     private TextView btnLogin, btnToggle;
     private View groupDetails, groupProfiles;
     private LinearLayout llProfiles;
@@ -60,6 +77,11 @@ public class LoginActivity extends AppCompatActivity {
         etPassword = findViewById(R.id.etPassword);
         etName = findViewById(R.id.etName);
         etPhone = findViewById(R.id.etPhone);
+        etVillage = findViewById(R.id.etVillage);
+        imgPick = findViewById(R.id.imgPick);
+        imgPick.setOnClickListener(v -> photoPicker.launch("image/*"));
+        findViewById(R.id.btnForgot).setOnClickListener(v ->
+                ProfileHelper.sendPasswordResetEmail(this, etEmail.getText().toString()));
         btnLogin = findViewById(R.id.btnLogin);
         btnToggle = findViewById(R.id.btnToggle);
         groupDetails = findViewById(R.id.groupDetails);
@@ -115,6 +137,7 @@ public class LoginActivity extends AppCompatActivity {
         groupDetails.setVisibility(View.GONE);
         groupProfiles.setVisibility(View.VISIBLE);
         llProfiles.removeAllViews();
+        ((TextView) findViewById(R.id.tvAccountEmail)).setText("Email ID: " + (u.getEmail() == null ? "" : u.getEmail()));
 
         db.collection("uids").document(u.getUid()).get().addOnSuccessListener(link -> {
             List<String> phones = new ArrayList<>();
@@ -125,13 +148,13 @@ public class LoginActivity extends AppCompatActivity {
             for (String p : phones) {
                 db.collection("users").document(p).get().addOnSuccessListener(d -> {
                     String name = d.getString("name");
-                    addProfileRow(name == null ? p : name, p);
+                    addProfileRow(name == null ? p : name, p, d.getString("village"), d.getString("photo"));
                 });
             }
         }).addOnFailureListener(e -> toast("प्रोफाइल लिस्ट नहीं मिली: " + e.getMessage()));
     }
 
-    private void addProfileRow(String name, String phone) {
+    private void addProfileRow(String name, String phone, String village, String photo) {
         TextView row = new TextView(this);
         row.setText("👤  " + name + "  •  " + phone);
         row.setTextColor(Color.WHITE);
@@ -142,15 +165,16 @@ public class LoginActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(8);
         row.setLayoutParams(lp);
-        row.setOnClickListener(v -> choose(name, phone));
+        row.setOnClickListener(v -> choose(name, phone, village, photo));
         llProfiles.addView(row);
     }
 
-    private void choose(String name, String phone) {
+    private void choose(String name, String phone, String village, String photo) {
         FirebaseUser u = auth.getCurrentUser();
         String email = u == null || u.getEmail() == null ? "" : u.getEmail();
         stopService(new Intent(this, TransferService.class));   // restart service for the new profile
         Prefs.save(this, name, email, phone);
+        Prefs.saveExtra(this, village, photo);
         openMain();
     }
 
@@ -160,6 +184,7 @@ public class LoginActivity extends AppCompatActivity {
         if (u == null) return;
         String name = etName.getText().toString().trim();
         String phone = Prefs.last10(etPhone.getText().toString());
+        String village = etVillage.getText().toString().trim();
         if (name.isEmpty()) { toast("नाम डालो"); return; }
         if (phone.length() != 10) { toast("10 अंक का मोबाइल नंबर डालो"); return; }
         String email = u.getEmail() == null ? "" : u.getEmail();
@@ -170,6 +195,8 @@ public class LoginActivity extends AppCompatActivity {
         user.put("email", email);
         user.put("phone", phone);
         user.put("uid", u.getUid());
+        user.put("village", village);
+        if (pickedPhotoB64 != null) user.put("photo", pickedPhotoB64);
         user.put("ts", System.currentTimeMillis());
         Map<String, Object> link = new HashMap<>();
         link.put("phones", FieldValue.arrayUnion(phone));
@@ -179,7 +206,7 @@ public class LoginActivity extends AppCompatActivity {
         batch.set(db.collection("uids").document(u.getUid()), link, SetOptions.merge());
         batch.commit().addOnSuccessListener(x -> {
             busy = false;
-            choose(name, phone);
+            choose(name, phone, village, pickedPhotoB64);
         }).addOnFailureListener(e -> {
             busy = false;
             toast("प्रोफाइल नहीं बना — यह नंबर किसी और Email के पास हो सकता है। " + e.getMessage());

@@ -1,6 +1,8 @@
 package com.tarsem.fileshare;
 
 import android.Manifest;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothManager;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -8,12 +10,14 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.ContactsContract;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -21,6 +25,7 @@ import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -32,6 +37,8 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FieldPath;
 import com.google.firebase.firestore.FirebaseFirestore;
@@ -59,28 +66,47 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final String M_INTERNET = "INTERNET";
+    private static final String M_NONE = "";
     private static final String M_WIFI = "WIFI";
     private static final String M_BT = "BLUETOOTH";
 
+    private static final int R_NONE = 0;
+    private static final int R_SEND = 1;
+    private static final int R_RECEIVE = 2;
+
+    private static final int A_NONE = 0;
+    private static final int A_SCAN = 1;
+    private static final int A_DISCOVER = 2;
+    private static final int A_PICK = 3;
+
     private ActivityMainBinding b;
-    private boolean sendMode = true;
-    private String mode = M_INTERNET;
+    private String mode = M_NONE;
+    private int role = R_NONE;
+    private int actionKind = A_NONE;
     private boolean contactsExpanded = false;
-    private boolean registeredLoaded = false;
     private boolean nearbyConnected = false;
     private boolean basicDone = false;
 
     private String me;
     private FirebaseFirestore db;
     private ContactAdapter contactAdapter;
-    private FileAdapter fileAdapter;
+    private ReceivedAdapter receivedAdapter;
     private NearbyHelper nearby;
     private Runnable pendingAfterPerms;
+    private Runnable pendingWifi;
+    private boolean hotspotChosen;
+    private Runnable pendingBt;
+
+    // profile edit dialog
+    private ImageView dlgPhoto;
+    private String dlgPhotoB64;
+
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    // ---------------------------------------------------------------- permission / picker launchers
+    private final Runnable receivedListener = () -> runOnUiThread(this::refreshReceived);
+
+    // ---------------------------------------------------------------- launchers
 
     private final ActivityResultLauncher<String[]> basicPerms =
             registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), r -> {
@@ -103,10 +129,18 @@ public class MainActivity extends AppCompatActivity {
                 else Toast.makeText(this, "Wi-Fi/Bluetooth permission चाहिए", Toast.LENGTH_LONG).show();
             });
 
+    private final ActivityResultLauncher<Intent> btEnable =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), r -> {
+                Runnable x = pendingBt;
+                pendingBt = null;
+                if (r.getResultCode() == RESULT_OK && x != null) x.run();
+                else Toast.makeText(this, "ब्लूटूथ चालू करना ज़रूरी है", Toast.LENGTH_LONG).show();
+            });
+
     private final ActivityResultLauncher<String[]> filePicker =
             registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(), uris -> {
                 if (uris == null || uris.isEmpty()) return;
-                addFiles(uris);
+                onFilesPicked(uris);
             });
 
     private final ActivityResultLauncher<ScanOptions> scanLauncher =
@@ -114,6 +148,21 @@ public class MainActivity extends AppCompatActivity {
                 String c = result.getContents();
                 if (c == null) return;
                 handleQr(c);
+            });
+
+    private final ActivityResultLauncher<String> photoPicker =
+            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+                if (uri == null) return;
+                Bitmap bm = ImageUtil.decodeSquare(this, uri, 200);
+                if (bm == null) {
+                    Toast.makeText(this, "फोटो नहीं खुली", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                dlgPhotoB64 = ImageUtil.toBase64(bm);
+                if (dlgPhoto != null) {
+                    dlgPhoto.setPadding(0, 0, 0, 0);
+                    dlgPhoto.setImageBitmap(bm);
+                }
             });
 
     // ---------------------------------------------------------------- lifecycle
@@ -136,18 +185,21 @@ public class MainActivity extends AppCompatActivity {
         b.rvContacts.setLayoutManager(new LinearLayoutManager(this));
         b.rvContacts.setAdapter(contactAdapter);
 
-        fileAdapter = new FileAdapter();
-        b.rvFiles.setLayoutManager(new LinearLayoutManager(this));
-        b.rvFiles.setAdapter(fileAdapter);
+        receivedAdapter = new ReceivedAdapter(this::openReceived);
+        b.rvReceived.setLayoutManager(new LinearLayoutManager(this));
+        b.rvReceived.setAdapter(receivedAdapter);
 
         nearby = new NearbyHelper(this, nearbyListener);
 
-        b.tabSend.setOnClickListener(v -> setTab(true));
-        b.tabReceive.setOnClickListener(v -> setTab(false));
         b.profileCard.setOnClickListener(v -> showEditProfileDialog());
         loadProfilePrefs();
         syncProfile();
-        bindTransferModeButtons();
+
+        b.rowWifi.setOnClickListener(v -> selectMode(M_WIFI));
+        b.rowBt.setOnClickListener(v -> selectMode(M_BT));
+        b.btnRoleSend.setOnClickListener(v -> selectRole(R_SEND));
+        b.btnRoleReceive.setOnClickListener(v -> selectRole(R_RECEIVE));
+        b.btnNearbyAction.setOnClickListener(v -> onNearbyActionClicked());
 
         b.etSearch.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int c, int d) { }
@@ -160,26 +212,43 @@ public class MainActivity extends AppCompatActivity {
                 updateContactsEmptyState();
             }
         });
-
         b.btnShowAllContacts.setOnClickListener(v -> {
             contactsExpanded = !contactsExpanded;
             applyExpanded(contactsExpanded);
         });
+        b.tvContactsEmpty.setOnClickListener(v -> ensureContacts());
 
-        b.tvContactsEmpty.setOnClickListener(v -> {
-            registeredLoaded = false;
-            ensureContacts();
-        });
-        b.btnSelectFiles.setOnClickListener(v -> filePicker.launch(new String[]{"*/*"}));
-        b.btnSend.setOnClickListener(v -> onSendClicked());
-        b.btnNearbyAction.setOnClickListener(v -> onNearbyActionClicked());
-
-        // phone = server: keep the transfer service running
+        // phone = server: keep the transfer service running (Internet works automatically)
         ContextCompat.startForegroundService(this, new Intent(this, TransferService.class));
 
-        setTab(true);
-        updateFileSummary();
+        selectMode(M_NONE);
+        refreshReceived();
         requestBasicPermissions();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        ReceivedStore.addListener(receivedListener);
+        if (receivedAdapter != null) refreshReceived();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        ReceivedStore.removeListener(receivedListener);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // came back from Wi-Fi / hotspot settings
+        if (pendingWifi != null && (isWifiOn() || hotspotChosen)) {
+            Runnable r = pendingWifi;
+            pendingWifi = null;
+            hotspotChosen = false;
+            r.run();
+        }
     }
 
     @Override
@@ -202,7 +271,9 @@ public class MainActivity extends AppCompatActivity {
         if (need.isEmpty()) {
             basicDone = true;
             ensureContacts();
-        } else basicPerms.launch(need.toArray(new String[0]));
+        } else {
+            basicPerms.launch(need.toArray(new String[0]));
+        }
     }
 
     // ---------------------------------------------------------------- profile
@@ -211,24 +282,67 @@ public class MainActivity extends AppCompatActivity {
         String name = Prefs.name(this);
         b.tvName.setText(name.isEmpty() ? "FileShare User" : name);
         b.tvPhone.setText("+91 " + Prefs.phone(this));
-        b.tvVillage.setText(Prefs.email(this));
+        b.tvEmail.setText(Prefs.email(this));
+        String v = Prefs.village(this);
+        b.tvVillage.setText(v.isEmpty() ? "गाँव जोड़ो (प्रोफाइल दबाओ)" : v);
+        Bitmap bm = ImageUtil.fromBase64(Prefs.photo(this));
+        if (bm != null) {
+            b.imgProfile.setPadding(0, 0, 0, 0);
+            b.imgProfile.setImageBitmap(bm);
+        }
     }
 
-    /** Makes sure this user exists in the public directory (so contacts can see them). */
+    /** Keeps the profile in Firestore (so contacts see it); also restores photo/village on a fresh install. */
     private void syncProfile() {
-        Map<String, Object> m = new HashMap<>();
-        m.put("name", Prefs.name(this));
-        m.put("email", Prefs.email(this));
-        m.put("phone", me);
-        com.google.firebase.auth.FirebaseUser fu = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
-        if (fu != null) m.put("uid", fu.getUid());
-        db.collection("users").document(me).set(m, SetOptions.merge());
+        FirebaseUser fu = FirebaseAuth.getInstance().getCurrentUser();
+        if (fu == null) return;
+        db.collection("users").document(me).get().addOnSuccessListener(d -> {
+            if (d.exists()) {
+                String village = d.getString("village");
+                String photo = d.getString("photo");
+                String name = d.getString("name");
+                Prefs.saveExtra(this, village == null ? Prefs.village(this) : village,
+                        photo == null ? Prefs.photo(this) : photo);
+                if (name != null && !name.isEmpty()) Prefs.save(this, name, Prefs.email(this), me);
+                loadProfilePrefs();
+            } else {
+                Map<String, Object> m = new HashMap<>();
+                m.put("name", Prefs.name(this));
+                m.put("email", Prefs.email(this));
+                m.put("phone", me);
+                m.put("village", Prefs.village(this));
+                m.put("uid", fu.getUid());
+                db.collection("users").document(me).set(m, SetOptions.merge());
+            }
+        });
     }
 
     private void showEditProfileDialog() {
+        dlgPhotoB64 = null;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(12), dp(20), 0);
+
+        dlgPhoto = new ImageView(this);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(88), dp(88));
+        plp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+        dlgPhoto.setLayoutParams(plp);
+        dlgPhoto.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        Bitmap cur = ImageUtil.fromBase64(Prefs.photo(this));
+        if (cur != null) {
+            dlgPhoto.setImageBitmap(cur);
+        } else {
+            dlgPhoto.setImageResource(R.drawable.ic_person);
+            dlgPhoto.setPadding(dp(20), dp(20), dp(20), dp(20));
+        }
+        dlgPhoto.setOnClickListener(v -> photoPicker.launch("image/*"));
+        box.addView(dlgPhoto);
+
+        TextView hint = new TextView(this);
+        hint.setText("फोटो बदलने के लिए फोटो पर दबाओ");
+        hint.setTextSize(11);
+        hint.setGravity(android.view.Gravity.CENTER);
+        box.addView(hint);
 
         EditText etName = new EditText(this);
         etName.setHint("नाम");
@@ -236,22 +350,39 @@ public class MainActivity extends AppCompatActivity {
         etName.setText(Prefs.name(this));
         box.addView(etName);
 
-        EditText etEmail = new EditText(this);
-        etEmail.setHint("Email ID");
-        etEmail.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        etEmail.setText(Prefs.email(this));
-        box.addView(etEmail);
+        EditText etVillage = new EditText(this);
+        etVillage.setHint("गाँव का नाम");
+        etVillage.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        etVillage.setText(Prefs.village(this));
+        box.addView(etVillage);
+
+        TextView info = new TextView(this);
+        info.setText("मोबाइल: +91 " + me + "\nEmail: " + Prefs.email(this)
+                + "\n(नंबर बदलना हो तो \"प्रोफाइल बदलो\" से नया प्रोफाइल जोड़ो)");
+        info.setTextSize(12);
+        info.setPadding(0, dp(10), 0, 0);
+        box.addView(info);
 
         new AlertDialog.Builder(this)
                 .setTitle("प्रोफाइल एडिट करो")
                 .setView(box)
                 .setPositiveButton("सेव", (d, w) -> {
                     String n = etName.getText().toString().trim();
-                    String e = etEmail.getText().toString().trim();
+                    String v = etVillage.getText().toString().trim();
                     if (n.isEmpty()) return;
-                    Prefs.save(this, n, e, me);
+                    String photo = dlgPhotoB64 != null ? dlgPhotoB64 : Prefs.photo(this);
+                    Prefs.save(this, n, Prefs.email(this), me);
+                    Prefs.saveExtra(this, v, photo);
                     loadProfilePrefs();
-                    syncProfile();
+                    Map<String, Object> m = new HashMap<>();
+                    m.put("name", n);
+                    m.put("village", v);
+                    if (!photo.isEmpty()) m.put("photo", photo);
+                    FirebaseUser fu = FirebaseAuth.getInstance().getCurrentUser();
+                    if (fu != null) m.put("uid", fu.getUid());
+                    db.collection("users").document(me).set(m, SetOptions.merge())
+                            .addOnFailureListener(e -> Toast.makeText(this,
+                                    "सर्वर पर सेव नहीं हुआ: " + e.getMessage(), Toast.LENGTH_LONG).show());
                 })
                 .setNegativeButton("रद्द", null)
                 .setNeutralButton("प्रोफाइल बदलो", (d, w) -> {
@@ -263,120 +394,146 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    // ---------------------------------------------------------------- transfer mode (only ONE active)
-
-    private void bindTransferModeButtons() {
-        b.switchInternet.setOnClickListener(v -> selectMode(M_INTERNET));
-        b.switchWifi.setOnClickListener(v -> selectMode(M_WIFI));
-        b.switchBluetooth.setOnClickListener(v -> selectMode(M_BT));
-        b.switchInternet.setChecked(true);
-        b.switchWifi.setChecked(false);
-        b.switchBluetooth.setChecked(false);
-    }
+    // ---------------------------------------------------------------- mode / role
 
     private void selectMode(String m) {
+        if (m.equals(mode) && !m.isEmpty()) m = M_NONE;   // tap again = close
         mode = m;
-        b.switchInternet.setChecked(M_INTERNET.equals(m));
-        b.switchWifi.setChecked(M_WIFI.equals(m));
-        b.switchBluetooth.setChecked(M_BT.equals(m));
-        startFlow();
-    }
-
-    private void setTab(boolean send) {
-        sendMode = send;
-        int teal = getColor(R.color.teal);
-
-        b.tabSend.setBackgroundResource(send ? R.drawable.bg_tab_send : R.drawable.bg_tab_receive);
-        b.tabSend.setTextColor(send ? Color.WHITE : getColor(R.color.violet));
-        b.tabReceive.setBackgroundResource(send ? R.drawable.bg_tab_receive : R.drawable.bg_tab_receive_selected);
-        b.tabReceive.setTextColor(send ? teal : Color.WHITE);
-        startFlow();
-    }
-
-    /** Called whenever the tab or the transfer mode changes. */
-    private void startFlow() {
-        if (nearby == null) return;
+        role = R_NONE;
+        actionKind = A_NONE;
         nearby.stopAll();
         nearbyConnected = false;
+        pendingWifi = null;
+
+        b.switchWifi.setChecked(M_WIFI.equals(mode));
+        b.switchBluetooth.setChecked(M_BT.equals(mode));
         b.llDevices.removeAllViews();
         b.imgQr.setVisibility(View.GONE);
+        b.btnNearbyAction.setVisibility(View.GONE);
         b.tvNearbyInfo.setText("");
 
-        boolean internet = M_INTERNET.equals(mode);
-        b.cardContacts.setVisibility(internet ? View.VISIBLE : View.GONE);
-        b.cardNearby.setVisibility(internet ? View.GONE : View.VISIBLE);
-        b.cardFiles.setVisibility(View.GONE);
-        b.btnSend.setVisibility(View.GONE);
-        b.tvSendHint.setVisibility(View.GONE);
+        if (M_NONE.equals(mode)) {
+            b.cardNearby.setVisibility(View.GONE);
+        } else {
+            b.cardNearby.setVisibility(View.VISIBLE);
+            b.tvNearbyTitle.setText(M_WIFI.equals(mode) ? "Wi-Fi" : "Bluetooth");
+            b.tvNearbyInfo.setText("क्या करना है? Send या Receive चुनो");
+        }
+        styleRoleButtons();
+        updateStatus();
+    }
 
-        String label = internet ? "इंटरनेट" : (M_WIFI.equals(mode) ? "वाई-फाई" : "ब्लूटूथ");
-        b.tvStatusTitle.setText(label + (sendMode ? " • भेजना" : " • रिसीव"));
+    private void styleRoleButtons() {
+        b.btnRoleSend.setBackgroundResource(role == R_SEND ? R.drawable.bg_send_button : R.drawable.bg_row_violet);
+        b.btnRoleReceive.setBackgroundResource(role == R_RECEIVE ? R.drawable.bg_send_button : R.drawable.bg_row_teal);
+    }
 
-        if (internet) {
-            b.tvStatusPill.setText(sendMode ? "कांटेक्ट चुनो" : "फाइल आने पर नोटिफिकेशन");
-            if (!registeredLoaded && basicDone) ensureContacts();
+    private void updateStatus() {
+        if (M_NONE.equals(mode)) {
+            b.tvStatusTitle.setText("इंटरनेट • अपने-आप चालू");
+            b.tvStatusPill.setText("तैयार");
             return;
         }
+        String label = M_WIFI.equals(mode) ? "वाई-फाई" : "ब्लूटूथ";
+        String r = role == R_SEND ? " • भेजना" : (role == R_RECEIVE ? " • रिसीव" : "");
+        b.tvStatusTitle.setText(label + r);
+        b.tvStatusPill.setText(nearbyConnected ? "जुड़ गए ✓" : "पेयरिंग");
+    }
 
-        b.tvStatusPill.setText("पेयरिंग");
-        if (sendMode) {
-            b.tvNearbyTitle.setText(M_WIFI.equals(mode) ? "Wi-Fi से भेजें" : "Bluetooth से भेजें");
-            b.btnNearbyAction.setVisibility(View.VISIBLE);
-            if (M_WIFI.equals(mode)) {
-                b.tvNearbyAction.setText("QR स्कैन करो");
-                b.tvNearbyInfo.setText("दूसरे फ़ोन में Receive → Wi-Fi खोलो, उस पर दिखा QR स्कैन करो");
-            } else {
-                b.tvNearbyAction.setText("डिवाइस खोजो");
-                b.tvNearbyInfo.setText("दूसरे फ़ोन में Receive → Bluetooth खोलो, फिर यहाँ डिवाइस खोजो");
-            }
+    private void selectRole(int r) {
+        if (M_NONE.equals(mode)) return;
+        role = r;
+        actionKind = A_NONE;
+        nearby.stopAll();
+        nearbyConnected = false;
+        pendingWifi = null;
+        b.llDevices.removeAllViews();
+        b.imgQr.setVisibility(View.GONE);
+        b.btnNearbyAction.setVisibility(View.GONE);
+        styleRoleButtons();
+        updateStatus();
+
+        if (M_WIFI.equals(mode)) {
+            ensureWifiOn(this::afterWifiReady);
         } else {
-            b.tvNearbyTitle.setText(M_WIFI.equals(mode) ? "Wi-Fi से रिसीव करें" : "Bluetooth से रिसीव करें");
-            b.btnNearbyAction.setVisibility(View.GONE);
-            if (M_WIFI.equals(mode)) startReceiveWifi();
-            else startReceiveBluetooth();
+            ensureNearbyPerms(() -> ensureBluetoothOn(this::afterBluetoothReady));
         }
     }
 
-    // ---------------------------------------------------------------- Wi-Fi / Bluetooth (Nearby)
+    // ---- Wi-Fi
+
+    private boolean isWifiOn() {
+        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+        return wm != null && wm.isWifiEnabled();
+    }
+
+    private void ensureWifiOn(Runnable then) {
+        if (isWifiOn()) {
+            then.run();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("वाई-फाई चालू करो")
+                .setMessage("फाइल भेजने/पाने के लिए वाई-फाई ऑन करो, या हॉटस्पॉट ऑन करो। फिर वापस ऐप में आओ।")
+                .setPositiveButton("वाई-फाई ऑन करो", (d, w) -> {
+                    pendingWifi = then;
+                    hotspotChosen = false;
+                    startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
+                })
+                .setNeutralButton("हॉटस्पॉट ऑन करो", (d, w) -> {
+                    pendingWifi = then;
+                    hotspotChosen = true;
+                    openHotspotSettings();
+                })
+                .setNegativeButton("रद्द", null)
+                .show();
+    }
+
+    private void openHotspotSettings() {
+        try {
+            Intent i = new Intent();
+            i.setClassName("com.android.settings", "com.android.settings.TetherSettings");
+            startActivity(i);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS));
+            } catch (Exception e2) {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            }
+        }
+    }
+
+    private void afterWifiReady() {
+        ensureNearbyPerms(() -> {
+            if (role == R_SEND) {
+                actionKind = A_SCAN;
+                b.tvNearbyAction.setText("QR स्कैन करो");
+                b.btnNearbyAction.setVisibility(View.VISIBLE);
+                b.tvNearbyInfo.setText("दूसरे फ़ोन में Wi-Fi → Receive खोलो, उसका QR स्कैन करो");
+                launchScanner();
+            } else {
+                startReceiveWifi();
+            }
+        });
+    }
 
     private void startReceiveWifi() {
-        ensureNearbyPerms(() -> {
-            String token = randomToken(6);
-            nearby.advertise("W:" + token, true);
-            Bitmap qr = makeQr("fileshare://w/" + token);
-            if (qr != null) {
-                b.imgQr.setImageBitmap(qr);
-                b.imgQr.setVisibility(View.VISIBLE);
-            }
-            b.tvNearbyInfo.setText("भेजने वाले से कहो: Send → Wi-Fi → यह QR स्कैन करे");
-        });
-    }
-
-    private void startReceiveBluetooth() {
-        ensureNearbyPerms(() -> {
-            String dev = Prefs.name(this);
-            if (dev.isEmpty()) dev = Build.MODEL;
-            nearby.advertise("B:" + dev, false);
-            b.tvNearbyInfo.setText("आपका नाम: " + dev + "\nभेजने वाले की लिस्ट में दिखेगा। पेयरिंग कोड दोनों फ़ोन पर मिलाकर Accept दबाओ");
-        });
-    }
-
-    private void onNearbyActionClicked() {
-        if (!sendMode) return;
-        if (M_WIFI.equals(mode)) {
-            ensureNearbyPerms(() -> {
-                ScanOptions o = new ScanOptions();
-                o.setDesiredBarcodeFormats(ScanOptions.QR_CODE);
-                o.setPrompt("रिसीव करने वाले फ़ोन का QR दिखाओ");
-                o.setBeepEnabled(false);
-                scanLauncher.launch(o);
-            });
-        } else if (M_BT.equals(mode)) {
-            ensureNearbyPerms(() -> {
-                b.llDevices.removeAllViews();
-                nearby.discover(null, "B:", false);
-            });
+        String token = randomToken(6);
+        nearby.advertise("W:" + token, true);
+        Bitmap qr = makeQr("fileshare://w/" + token);
+        if (qr != null) {
+            b.imgQr.setImageBitmap(qr);
+            b.imgQr.setVisibility(View.VISIBLE);
         }
+        b.tvNearbyInfo.setText("भेजने वाले से कहो: Wi-Fi → Send → यह QR स्कैन करे");
+    }
+
+    private void launchScanner() {
+        ScanOptions o = new ScanOptions();
+        o.setDesiredBarcodeFormats(ScanOptions.QR_CODE);
+        o.setPrompt("रिसीव करने वाले फ़ोन का QR दिखाओ");
+        o.setBeepEnabled(false);
+        scanLauncher.launch(o);
     }
 
     private void handleQr(String content) {
@@ -386,7 +543,52 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         String token = content.substring(pre.length());
-        ensureNearbyPerms(() -> nearby.discover("W:" + token, null, true));
+        nearby.discover("W:" + token, null, true);
+    }
+
+    // ---- Bluetooth
+
+    private void ensureBluetoothOn(Runnable then) {
+        BluetoothManager bm = (BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
+        BluetoothAdapter ad = bm == null ? null : bm.getAdapter();
+        if (ad == null) {
+            Toast.makeText(this, "इस फ़ोन में ब्लूटूथ नहीं है", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (ad.isEnabled()) {
+            then.run();
+            return;
+        }
+        pendingBt = then;
+        btEnable.launch(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
+    }
+
+    private void afterBluetoothReady() {
+        if (role == R_SEND) {
+            actionKind = A_DISCOVER;
+            b.tvNearbyAction.setText("दोबारा खोजो");
+            b.btnNearbyAction.setVisibility(View.VISIBLE);
+            b.tvNearbyInfo.setText("आस-पास के डिवाइस खोज रहे हैं…");
+            nearby.discover(null, "B:", false);
+        } else {
+            String dev = Prefs.name(this);
+            if (dev.isEmpty()) dev = Build.MODEL;
+            nearby.advertise("B:" + dev, false);
+            b.tvNearbyInfo.setText("आपका नाम: " + dev + "\nभेजने वाले की लिस्ट में दिखेगा। रिक्वेस्ट आए तो कोड मिलाकर \"जोड़ो\" दबाओ");
+        }
+    }
+
+    // ---- shared
+
+    private void onNearbyActionClicked() {
+        if (actionKind == A_SCAN) {
+            launchScanner();
+        } else if (actionKind == A_DISCOVER) {
+            b.llDevices.removeAllViews();
+            nearby.discover(null, "B:", false);
+        } else if (actionKind == A_PICK) {
+            filePicker.launch(new String[]{"*/*"});
+        }
     }
 
     private void ensureNearbyPerms(Runnable then) {
@@ -429,10 +631,11 @@ public class MainActivity extends AppCompatActivity {
             lp.topMargin = dp(6);
             row.setLayoutParams(lp);
             row.setOnClickListener(v -> {
-                b.tvNearbyInfo.setText(displayName + " से जुड़ रहे हैं…");
+                b.tvNearbyInfo.setText(displayName + " को रिक्वेस्ट भेज दी — उसके मंज़ूर करने का इंतज़ार…");
                 nearby.connect(id);
             });
             b.llDevices.addView(row);
+            b.tvNearbyInfo.setText("डिवाइस चुनो:");
         }
 
         @Override public void onEndpointLost(String id) {
@@ -447,8 +650,8 @@ public class MainActivity extends AppCompatActivity {
         @Override public void onPairRequest(String id, String peerName, String digits) {
             String shown = peerName.length() > 2 && peerName.charAt(1) == ':' ? peerName.substring(2) : peerName;
             new AlertDialog.Builder(MainActivity.this)
-                    .setTitle("ब्लूटूथ पेयरिंग")
-                    .setMessage(shown + " से जुड़ें?\n\nपेयरिंग कोड: " + digits
+                    .setTitle("ब्लूटूथ पेयरिंग रिक्वेस्ट")
+                    .setMessage(shown + " जुड़ना चाहता है।\n\nपेयरिंग कोड: " + digits
                             + "\n(दोनों फ़ोन पर यही कोड दिखना चाहिए)")
                     .setCancelable(false)
                     .setPositiveButton("जोड़ो", (d, w) -> nearby.accept(id))
@@ -461,14 +664,13 @@ public class MainActivity extends AppCompatActivity {
             String shown = peerName.length() > 2 && peerName.charAt(1) == ':' ? peerName.substring(2) : peerName;
             b.llDevices.removeAllViews();
             b.imgQr.setVisibility(View.GONE);
-            b.tvStatusPill.setText("जुड़ गए ✓");
-            if (sendMode) {
-                b.tvNearbyInfo.setText("जुड़ गए: " + shown + "\nअब फाइल चुनो और SEND दबाओ");
-                b.btnNearbyAction.setVisibility(View.GONE);
-                b.cardFiles.setVisibility(View.VISIBLE);
-                b.btnSend.setVisibility(View.VISIBLE);
-                b.tvSendHint.setVisibility(View.VISIBLE);
-                b.tvSendHint.setText("Sending to " + shown);
+            updateStatus();
+            if (role == R_SEND) {
+                actionKind = A_PICK;
+                b.tvNearbyAction.setText("फाइल चुनो");
+                b.btnNearbyAction.setVisibility(View.VISIBLE);
+                b.tvNearbyInfo.setText("जुड़ गए: " + shown + "\nअब फाइलें चुनो");
+                filePicker.launch(new String[]{"*/*"});
             } else {
                 b.tvNearbyInfo.setText("जुड़ गए: " + shown + "\nफाइल आने का इंतज़ार…");
             }
@@ -476,26 +678,20 @@ public class MainActivity extends AppCompatActivity {
 
         @Override public void onDisconnected() {
             nearbyConnected = false;
-            b.tvStatusPill.setText("डिस्कनेक्ट");
-            b.tvNearbyInfo.setText("कनेक्शन टूट गया — दोबारा जोड़ो");
-            if (sendMode) {
-                b.btnNearbyAction.setVisibility(View.VISIBLE);
-                b.cardFiles.setVisibility(View.GONE);
-                b.btnSend.setVisibility(View.GONE);
-                b.tvSendHint.setVisibility(View.GONE);
-            }
+            actionKind = A_NONE;
+            b.btnNearbyAction.setVisibility(View.GONE);
+            b.tvNearbyInfo.setText("कनेक्शन टूट गया — Send/Receive दबाकर दोबारा जोड़ो");
+            updateStatus();
         }
 
         @Override public void onSendDone(int count) {
             Toast.makeText(MainActivity.this, count + " फाइल भेज दीं ✓", Toast.LENGTH_LONG).show();
-            b.tvNearbyInfo.setText("भेज दी गईं ✓ — और भेजनी हों तो फाइल चुनो");
-            fileAdapter.setItems(new ArrayList<>());
-            updateFileSummary();
+            b.tvNearbyInfo.setText("भेज दी गईं ✓ — और भेजनी हों तो \"फाइल चुनो\" दबाओ");
         }
 
         @Override public void onReceived(String fileName) {
-            Toast.makeText(MainActivity.this, "मिली: " + fileName + " (Downloads/FileShare)", Toast.LENGTH_LONG).show();
-            b.tvNearbyInfo.setText("✓ मिली: " + fileName + "\nDownloads/FileShare में सेव हुई");
+            Toast.makeText(MainActivity.this, "मिली: " + fileName, Toast.LENGTH_LONG).show();
+            b.tvNearbyInfo.setText("✓ मिली: " + fileName + "\nनीचे \"प्राप्त फाइलें\" में दिखेगी");
         }
 
         @Override public void onError(String msg) {
@@ -522,6 +718,67 @@ public class MainActivity extends AppCompatActivity {
             return bmp;
         } catch (WriterException e) {
             return null;
+        }
+    }
+
+    // ---------------------------------------------------------------- picking + sending (Wi-Fi / Bluetooth)
+
+    private void onFilesPicked(List<Uri> uris) {
+        final List<FileItem> items = new ArrayList<>();
+        Set<String> have = new HashSet<>();
+        ContentResolver cr = getContentResolver();
+        long total = 0;
+        for (Uri u : uris) {
+            if (!have.add(u.toString())) continue;
+            String name = "file";
+            long size = 0;
+            try (Cursor c = cr.query(u, null, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    int ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    int si = c.getColumnIndex(OpenableColumns.SIZE);
+                    if (ni >= 0) name = c.getString(ni);
+                    if (si >= 0 && !c.isNull(si)) size = c.getLong(si);
+                }
+            } catch (Exception ignored) { }
+            items.add(new FileItem(u, name, size, cr.getType(u)));
+            total += size;
+        }
+        if (items.isEmpty()) return;
+
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < items.size() && i < 5; i++) sb.append("• ").append(items.get(i).name).append('\n');
+        if (items.size() > 5) sb.append("… और ").append(items.size() - 5).append(" फाइलें\n");
+        sb.append("\nकुल: ").append(FileItem.formatSize(total));
+
+        new AlertDialog.Builder(this)
+                .setTitle(items.size() + " फाइलें भेजें?")
+                .setMessage(sb.toString())
+                .setPositiveButton("ओके", (d, w) -> {
+                    if (!nearbyConnected) {
+                        Toast.makeText(this, "कनेक्शन टूट गया है", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    Toast.makeText(this, "भेज रहे हैं…", Toast.LENGTH_SHORT).show();
+                    nearby.sendFiles(items);
+                })
+                .setNegativeButton("रद्द", null)
+                .show();
+    }
+
+    // ---------------------------------------------------------------- received files list
+
+    private void refreshReceived() {
+        List<ReceivedStore.Entry> all = ReceivedStore.list(this);
+        if (all.size() > 30) all = new ArrayList<>(all.subList(0, 30));
+        receivedAdapter.setItems(all);
+        b.tvReceivedEmpty.setVisibility(all.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private void openReceived(ReceivedStore.Entry e) {
+        try {
+            FileSaver.openFileWithChooser(this, Uri.parse(e.uri), e.name);
+        } catch (Exception ex) {
+            Toast.makeText(this, "फाइल नहीं खुल पाई (हट गई हो सकती है या खोलने वाला ऐप नहीं है)", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -598,7 +855,6 @@ public class MainActivity extends AppCompatActivity {
                 }
                 if (left.decrementAndGet() == 0) {
                     Collections.sort(found, (x, y) -> x.name.toLowerCase(Locale.ROOT).compareTo(y.name.toLowerCase(Locale.ROOT)));
-                    registeredLoaded = true;
                     contactAdapter.setData(found);
                     updateContactsEmptyState();
                 }
@@ -635,54 +891,5 @@ public class MainActivity extends AppCompatActivity {
     private int dp(int v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
                 getResources().getDisplayMetrics());
-    }
-
-    // ---------------------------------------------------------------- Files (Wi-Fi / Bluetooth send)
-
-    private void addFiles(List<Uri> uris) {
-        List<FileItem> items = new ArrayList<>(fileAdapter.getItems());
-        Set<String> have = new HashSet<>();
-        for (FileItem f : items) have.add(f.uri.toString());
-
-        ContentResolver cr = getContentResolver();
-        for (Uri u : uris) {
-            if (!have.add(u.toString())) continue;
-            try {
-                cr.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (Exception ignored) { }
-            String name = "file";
-            long size = 0;
-            try (Cursor c = cr.query(u, null, null, null, null)) {
-                if (c != null && c.moveToFirst()) {
-                    int ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                    int si = c.getColumnIndex(OpenableColumns.SIZE);
-                    if (ni >= 0) name = c.getString(ni);
-                    if (si >= 0 && !c.isNull(si)) size = c.getLong(si);
-                }
-            } catch (Exception ignored) { }
-            items.add(new FileItem(u, name, size, cr.getType(u)));
-        }
-        fileAdapter.setItems(items);
-        updateFileSummary();
-    }
-
-    private void updateFileSummary() {
-        long total = 0;
-        List<FileItem> items = fileAdapter.getItems();
-        for (FileItem f : items) total += f.size;
-        b.tvSelectedSummary.setText("Selected (" + items.size() + " Files) • " + FileItem.formatSize(total));
-    }
-
-    private void onSendClicked() {
-        if (!nearbyConnected) {
-            Toast.makeText(this, "पहले दूसरे फ़ोन से जुड़ो", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (fileAdapter.getItems().isEmpty()) {
-            Toast.makeText(this, "पहले फाइल सेलेक्ट करो", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        Toast.makeText(this, "भेज रहे हैं…", Toast.LENGTH_SHORT).show();
-        nearby.sendFiles(new ArrayList<>(fileAdapter.getItems()));
     }
 }

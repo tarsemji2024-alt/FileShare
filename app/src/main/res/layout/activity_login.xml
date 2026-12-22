@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_screen"
@@ -83,6 +84,17 @@
                 android:text="नया अकाउंट बनाओ"
                 android:textColor="#8A7CFF"
                 android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/btnForgot"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="पासवर्ड भूल गए?"
+                android:textColor="#B3FFFFFF"
+                android:textSize="13sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -117,6 +129,37 @@
                 android:textColor="#B3FFFFFF"
                 android:textSize="13sp" />
 
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/imgPick"
+                android:layout_width="84dp"
+                android:layout_height="84dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="10dp"
+                android:background="#33FFFFFF"
+                android:padding="20dp"
+                android:scaleType="centerCrop"
+                android:src="@drawable/ic_person"
+                app:shapeAppearanceOverlay="@style/CircleImage" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center"
+                android:text="फोटो चुनने के लिए गोले पर दबाओ"
+                android:textColor="#80FFFFFF"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/tvAccountEmail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:text=""
+                android:textColor="#B3FFFFFF"
+                android:textSize="13sp" />
+
             <EditText
                 android:id="@+id/etName"
                 android:layout_width="match_parent"
@@ -140,6 +183,18 @@
                 android:padding="14dp"
                 android:textColor="#FFFFFF"
                 android:textColorHint="#80FFFFFF" />
+            <EditText
+                android:id="@+id/etVillage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_search"
+                android:hint="गाँव का नाम"
+                android:inputType="textCapWords"
+                android:padding="14dp"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#80FFFFFF" />
+
             <TextView
                 android:id="@+id/btnAddProfile"
                 android:layout_width="match_parent"

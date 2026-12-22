@@ -428,8 +428,10 @@ public class TransferService extends Service {
             return;
         }
         s.done = true;
+        android.net.Uri savedUri = s.saver.uri;
         s.saver.finish(true);
         s.saver = null;
+        ReceivedStore.add(this, s.name, s.mime, s.got, savedUri);
         progress.remove(s.id);
         changed();
         db.collection("transfers").document(s.id).update("state", "delivered");
