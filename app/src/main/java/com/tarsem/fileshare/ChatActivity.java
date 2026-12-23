@@ -69,7 +69,17 @@ public class ChatActivity extends AppCompatActivity {
         adapter = new TransferAdapter(me, new TransferAdapter.Callbacks() {
             @Override public void onDownload(Transfer t) { download(t); }
             @Override public void onReject(Transfer t) {
-                db.collection("transfers").document(t.id).update("state", "rejected");
+                db.collection("transfers").document(t.id).update("state", "rejected")
+                        .addOnSuccessListener(x -> Toast.makeText(ChatActivity.this, "रिजेक्ट कर दी", Toast.LENGTH_SHORT).show())
+                        .addOnFailureListener(e -> Toast.makeText(ChatActivity.this,
+                                "रिजेक्ट नहीं हो पाई (Firestore rules?): " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+            @Override public void onOpen(Transfer t, Uri savedUri) {
+                try {
+                    FileSaver.openFileWithChooser(ChatActivity.this, savedUri, t.name);
+                } catch (Exception ex) {
+                    Toast.makeText(ChatActivity.this, "फाइल नहीं खुल पाई", Toast.LENGTH_LONG).show();
+                }
             }
         });
         rv = findViewById(R.id.rvChat);
@@ -102,6 +112,10 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void download(Transfer t) {
+        Toast.makeText(this, "डाउनलोड शुरू हो रही है…", Toast.LENGTH_SHORT).show();
+        TransferService.errors.remove(t.id);
+        TransferService.progress.put(t.id, 0);
+        adapter.notifyDataSetChanged();
         Intent i = new Intent(this, TransferService.class);
         i.setAction(TransferService.ACTION_DOWNLOAD);
         i.putExtra(TransferService.EXTRA_ID, t.id);
@@ -124,6 +138,10 @@ public class ChatActivity extends AppCompatActivity {
                     if (si >= 0 && !c.isNull(si)) size = c.getLong(si);
                 }
             } catch (Exception ignored) { }
+            if (name == null || name.trim().isEmpty() || "file".equals(name)) {
+                String last = u.getLastPathSegment();
+                if (last != null && !last.isEmpty()) name = last.substring(last.lastIndexOf('/') + 1);
+            }
             String mime = cr.getType(u);
 
             String id = UUID.randomUUID().toString();

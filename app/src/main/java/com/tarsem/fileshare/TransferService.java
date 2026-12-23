@@ -66,6 +66,8 @@ public class TransferService extends Service {
 
     /** transferId -> percent, read by the chat screen. */
     static final ConcurrentHashMap<String, Integer> progress = new ConcurrentHashMap<>();
+    /** transferId -> last error text, shown in the chat so a failure is never silent. */
+    static final ConcurrentHashMap<String, String> errors = new ConcurrentHashMap<>();
     private static final CopyOnWriteArrayList<Runnable> listeners = new CopyOnWriteArrayList<>();
     private static boolean rtcInit = false;
 
@@ -259,7 +261,8 @@ public class TransferService extends Service {
                                 Map<String, Object> up = new HashMap<>();
                                 up.put("answerSdp", desc.description);
                                 up.put("state", "connecting");
-                                db.collection("transfers").document(id).update(up);
+                                db.collection("transfers").document(id).update(up)
+                                        .addOnFailureListener(e -> close(s));
                             }
                             @Override public void onSetFailure(String error) { close(s); }
                         }, desc);
@@ -311,15 +314,34 @@ public class TransferService extends Service {
 
     // ------------------------------------------------------------------ receiver side
 
+    private void setError(String id, String msg) {
+        errors.put(id, msg);
+        progress.remove(id);
+        changed();
+    }
+
     private void startDownload(final String id) {
         Session existing = sessions.get(id);
         if (existing != null && !existing.sender && !existing.closed && !existing.done) return;
+        errors.remove(id);
+        progress.put(id, 0);
+        changed();
         db.collection("transfers").document(id).get().addOnSuccessListener(d -> {
-            if (!d.exists()) return;
+            if (!d.exists()) { setError(id, "ट्रांसफर रिकॉर्ड नहीं मिला"); return; }
             String st = d.getString("state");
-            if (!"offered".equals(st) && !"failed".equals(st) && !"requested".equals(st)) return;
-            io.execute(() -> beginReceive(d));
-        });
+            if (!"offered".equals(st) && !"failed".equals(st) && !"requested".equals(st)) {
+                progress.remove(id);
+                changed();
+                return;
+            }
+            io.execute(() -> {
+                try {
+                    beginReceive(d);
+                } catch (Throwable t) {
+                    setError(id, "शुरू नहीं हो पाया: " + t);
+                }
+            });
+        }).addOnFailureListener(e -> setError(id, "सर्वर से पढ़ नहीं पाए (Firestore rules?): " + e.getMessage()));
     }
 
     private void beginReceive(DocumentSnapshot d) {
@@ -337,7 +359,8 @@ public class TransferService extends Service {
 
         s.pc = factory.createPeerConnection(rtcConfig(), new PcObserver(s));
         if (s.pc == null) {
-            failReceive(s);
+            setError(id, "WebRTC शुरू नहीं हुआ");
+            close(s);
             return;
         }
         s.dc = s.pc.createDataChannel("file", new DataChannel.Init());
@@ -352,7 +375,11 @@ public class TransferService extends Service {
                         up.put("att", att);
                         up.put("answerSdp", FieldValue.delete());
                         up.put("state", "requested");
-                        db.collection("transfers").document(id).update(up);
+                        db.collection("transfers").document(id).update(up)
+                                .addOnFailureListener(e -> {
+                                    setError(id, "रिक्वेस्ट सर्वर ने नहीं मानी (Firestore rules?): " + e.getMessage());
+                                    close(s);
+                                });
                         listenAnswer(s);
                     }
                     @Override public void onSetFailure(String error) { failReceive(s); }
@@ -432,6 +459,10 @@ public class TransferService extends Service {
         s.saver.finish(true);
         s.saver = null;
         ReceivedStore.add(this, s.name, s.mime, s.got, savedUri);
+        if (savedUri != null) {
+            getSharedPreferences("downloads", MODE_PRIVATE).edit().putString(s.id, savedUri.toString()).apply();
+        }
+        errors.remove(s.id);
         progress.remove(s.id);
         changed();
         db.collection("transfers").document(s.id).update("state", "delivered");
@@ -440,10 +471,13 @@ public class TransferService extends Service {
     }
 
     private void failReceive(Session s) {
+        failReceive(s, "कनेक्शन नहीं बन पाया (दोनों फ़ोन पर इंटरनेट और भेजने वाले की ऐप चालू होनी चाहिए)");
+    }
+
+    private void failReceive(Session s, String why) {
         if (s.done || s.closed) return;
         db.collection("transfers").document(s.id).update("state", "failed");
-        progress.remove(s.id);
-        changed();
+        setError(s.id, why);
         close(s);
     }
 

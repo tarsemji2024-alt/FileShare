@@ -86,6 +86,8 @@ public class MainActivity extends AppCompatActivity {
     private boolean contactsExpanded = false;
     private boolean nearbyConnected = false;
     private boolean basicDone = false;
+    private String searchError;
+    private int totalDevice;
 
     private String me;
     private FirebaseFirestore db;
@@ -420,24 +422,11 @@ public class MainActivity extends AppCompatActivity {
             b.tvNearbyInfo.setText("क्या करना है? Send या Receive चुनो");
         }
         styleRoleButtons();
-        updateStatus();
     }
 
     private void styleRoleButtons() {
         b.btnRoleSend.setBackgroundResource(role == R_SEND ? R.drawable.bg_send_button : R.drawable.bg_row_violet);
         b.btnRoleReceive.setBackgroundResource(role == R_RECEIVE ? R.drawable.bg_send_button : R.drawable.bg_row_teal);
-    }
-
-    private void updateStatus() {
-        if (M_NONE.equals(mode)) {
-            b.tvStatusTitle.setText("इंटरनेट • अपने-आप चालू");
-            b.tvStatusPill.setText("तैयार");
-            return;
-        }
-        String label = M_WIFI.equals(mode) ? "वाई-फाई" : "ब्लूटूथ";
-        String r = role == R_SEND ? " • भेजना" : (role == R_RECEIVE ? " • रिसीव" : "");
-        b.tvStatusTitle.setText(label + r);
-        b.tvStatusPill.setText(nearbyConnected ? "जुड़ गए ✓" : "पेयरिंग");
     }
 
     private void selectRole(int r) {
@@ -451,7 +440,6 @@ public class MainActivity extends AppCompatActivity {
         b.imgQr.setVisibility(View.GONE);
         b.btnNearbyAction.setVisibility(View.GONE);
         styleRoleButtons();
-        updateStatus();
 
         if (M_WIFI.equals(mode)) {
             ensureWifiOn(this::afterWifiReady);
@@ -664,8 +652,7 @@ public class MainActivity extends AppCompatActivity {
             String shown = peerName.length() > 2 && peerName.charAt(1) == ':' ? peerName.substring(2) : peerName;
             b.llDevices.removeAllViews();
             b.imgQr.setVisibility(View.GONE);
-            updateStatus();
-            if (role == R_SEND) {
+                if (role == R_SEND) {
                 actionKind = A_PICK;
                 b.tvNearbyAction.setText("फाइल चुनो");
                 b.btnNearbyAction.setVisibility(View.VISIBLE);
@@ -681,8 +668,7 @@ public class MainActivity extends AppCompatActivity {
             actionKind = A_NONE;
             b.btnNearbyAction.setVisibility(View.GONE);
             b.tvNearbyInfo.setText("कनेक्शन टूट गया — Send/Receive दबाकर दोबारा जोड़ो");
-            updateStatus();
-        }
+            }
 
         @Override public void onSendDone(int count) {
             Toast.makeText(MainActivity.this, count + " फाइल भेज दीं ✓", Toast.LENGTH_LONG).show();
@@ -840,6 +826,8 @@ public class MainActivity extends AppCompatActivity {
         for (Contact c : device) byKey.put(c.key, c);
         List<String> keys = new ArrayList<>(byKey.keySet());
         final List<Contact> found = new ArrayList<>();
+        searchError = null;
+        totalDevice = device.size();
         int chunks = (keys.size() + 9) / 10;
         final AtomicInteger left = new AtomicInteger(chunks);
         showContactsMessage("FileShare वाले कांटेक्ट खोज रहे हैं…");
@@ -852,11 +840,20 @@ public class MainActivity extends AppCompatActivity {
                         Contact c = byKey.get(d.getId());
                         if (c != null) found.add(c);
                     }
+                } else if (t.getException() != null) {
+                    searchError = t.getException().getMessage();
                 }
                 if (left.decrementAndGet() == 0) {
                     Collections.sort(found, (x, y) -> x.name.toLowerCase(Locale.ROOT).compareTo(y.name.toLowerCase(Locale.ROOT)));
                     contactAdapter.setData(found);
-                    updateContactsEmptyState();
+                    if (found.isEmpty() && searchError != null) {
+                        showContactsMessage("कांटेक्ट खोज फेल: " + searchError + "\n(दोबारा कोशिश के लिए दबाओ)");
+                    } else if (found.isEmpty()) {
+                        showContactsMessage("आपके " + totalDevice + " कांटेक्ट में से किसी ने इस ऐप में लॉगिन नहीं किया। "
+                                + "दूसरे फ़ोन पर उसका नंबर इस फ़ोन में सेव होना चाहिए। (दोबारा खोजने के लिए दबाओ)");
+                    } else {
+                        updateContactsEmptyState();
+                    }
                 }
             });
         }
