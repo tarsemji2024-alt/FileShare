@@ -88,6 +88,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean basicDone = false;
     private String searchError;
     private int totalDevice;
+    private boolean receivedExpanded = false;
 
     private String me;
     private FirebaseFirestore db;
@@ -199,6 +200,10 @@ public class MainActivity extends AppCompatActivity {
 
         b.rowWifi.setOnClickListener(v -> selectMode(M_WIFI));
         b.rowBt.setOnClickListener(v -> selectMode(M_BT));
+        b.rowInternet.setOnClickListener(v -> openInternetContacts());
+        b.btnInternetContacts.setOnClickListener(v -> openInternetContacts());
+        b.rowTrack.setOnClickListener(v -> showTrackTab());
+        b.btnReceivedHeader.setOnClickListener(v -> toggleReceivedFiles());
         b.btnRoleSend.setOnClickListener(v -> selectRole(R_SEND));
         b.btnRoleReceive.setOnClickListener(v -> selectRole(R_RECEIVE));
         b.btnNearbyAction.setOnClickListener(v -> onNearbyActionClicked());
@@ -282,7 +287,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void loadProfilePrefs() {
         String name = Prefs.name(this);
-        b.tvName.setText(name.isEmpty() ? "FileShare User" : name);
+        b.tvName.setText(name.isEmpty() ? "Tarsem Jakhad" : name);
         b.tvPhone.setText("+91 " + Prefs.phone(this));
         b.tvEmail.setText(Prefs.email(this));
         String v = Prefs.village(this);
@@ -757,7 +762,36 @@ public class MainActivity extends AppCompatActivity {
         List<ReceivedStore.Entry> all = ReceivedStore.list(this);
         if (all.size() > 30) all = new ArrayList<>(all.subList(0, 30));
         receivedAdapter.setItems(all);
-        b.tvReceivedEmpty.setVisibility(all.isEmpty() ? View.VISIBLE : View.GONE);
+        b.tvReceivedEmpty.setText(all.isEmpty() ? "अभी कोई फाइल नहीं मिली" : "");
+        b.tvReceivedEmpty.setVisibility(receivedExpanded && all.isEmpty() ? View.VISIBLE : View.GONE);
+        b.rvReceived.setVisibility(receivedExpanded && !all.isEmpty() ? View.VISIBLE : View.GONE);
+        b.tvReceivedArrow.setRotation(receivedExpanded ? 90f : 0f);
+    }
+
+    private void openInternetContacts() {
+        b.cardContacts.setVisibility(View.VISIBLE);
+        ensureContacts();
+        b.cardContacts.post(() -> b.mainScroll.smoothScrollTo(0, b.cardContacts.getTop()));
+    }
+
+    private void toggleReceivedFiles() {
+        receivedExpanded = !receivedExpanded;
+        refreshReceived();
+        if (receivedExpanded) {
+            b.cardReceived.post(() -> b.mainScroll.smoothScrollTo(0, b.cardReceived.getBottom()));
+        }
+    }
+
+    private void showTrackTab() {
+        List<ReceivedStore.Entry> all = ReceivedStore.list(this);
+        String message = "यहाँ फाइल ट्रांसफर की स्थिति दिखाई जाएगी।\n\n"
+                + "प्राप्त फाइलें: " + all.size() + "\n"
+                + "इंटरनेट से भेजी गई फाइलों की लाइव स्थिति के लिए अगला चरण में sent-transfer history जोड़ेंगे।";
+        new AlertDialog.Builder(this)
+                .setTitle("Track Tab / ट्रांसफर स्थिति")
+                .setMessage(message)
+                .setPositiveButton("ठीक है", null)
+                .show();
     }
 
     private void openReceived(ReceivedStore.Entry e) {

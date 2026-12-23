@@ -16,6 +16,11 @@
         <item name="cornerSize">50%</item>
     </style>
 
+    <style name="ProfilePortrait">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">18dp</item>
+    </style>
+
     <style name="TextTitle">
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:textSize">15sp</item>

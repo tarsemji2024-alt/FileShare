@@ -2,20 +2,21 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:layout_marginTop="7dp"
     android:background="@drawable/bg_glass_inner"
     android:clickable="true"
     android:focusable="true"
     android:gravity="center_vertical"
-    android:layout_marginTop="6dp"
     android:orientation="horizontal"
-    android:padding="8dp">
+    android:padding="10dp">
 
     <ImageView
         android:id="@+id/imgThumb"
-        android:layout_width="52dp"
-        android:layout_height="52dp"
+        android:layout_width="58dp"
+        android:layout_height="58dp"
         android:background="@drawable/bg_search"
-        android:scaleType="centerCrop" />
+        android:padding="5dp"
+        android:scaleType="centerInside" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -23,7 +24,6 @@
         android:layout_marginStart="12dp"
         android:layout_weight="1"
         android:orientation="vertical">
-
         <TextView
             android:id="@+id/tvRName"
             android:layout_width="match_parent"
@@ -32,16 +32,22 @@
             android:maxLines="1"
             android:text="file"
             android:textColor="@color/text_primary"
-            android:textSize="14sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
-
         <TextView
             android:id="@+id/tvRMeta"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="4dp"
             android:text=""
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
     </LinearLayout>
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingStart="5dp"
+        android:text="›"
+        android:textColor="#B56BFF"
+        android:textSize="28sp" />
 </LinearLayout>
